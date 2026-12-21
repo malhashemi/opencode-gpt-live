@@ -448,6 +448,9 @@ export class Bridge {
     this.mainBusy = false
     this.mainLabel = undefined
     this.events.activity("main", false)
+    const userTurn = ![...this.tasks.values()].some(
+      (task) => task.status === "running" || task.status === "queued",
+    )
     this.applyOutcomes(
       taskOutcomes([...this.tasks.values()], outcome, {
         error,
@@ -455,6 +458,13 @@ export class Bridge {
         cancelledByUser: this.cancelRequested,
       }),
     )
+    // A turn the user typed in the main session has no task outcome above; speak its result once, unasked.
+    if (!userTurn) return
+    const result = speakable(this.mainText, 800)
+    if (outcome === "done" && result)
+      this.announce(`Tell the user now, briefly and in your own words: ${result}`)
+    else if (outcome === "failed")
+      this.announce(`The coding session's turn failed: ${clip(error ?? "unknown error", 300)}`)
   }
 
   private applyOutcomes(outcomes: readonly SpokenOutcome[]) {

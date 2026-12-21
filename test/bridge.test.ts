@@ -14,6 +14,12 @@ describe("capability wording", () => {
     expect(voice).toContain('questions like "can you see my screen?" need no delegation')
     expect(boundaries).toContain('never turn a temporary failure into "I cannot access the project."')
   })
+
+  test("chat history is treated as already known, and say-now results are reported at once", () => {
+    const context = readFileSync(path.join(prompts, "gpt-live/05-context.md"), "utf8")
+    expect(context).toContain("Treat it as what you already know together")
+    expect(context).toContain("is not progress chatter: report it briefly at once")
+  })
 })
 
 class FakeSideband {
@@ -191,7 +197,7 @@ describe("delegated task outcomes", () => {
     bridge.close()
   })
 
-  test("a queued task the user removes is not reported with another run's result", async () => {
+  test("a queued task the user removes does not take another run's result, but the typed turn is still spoken", async () => {
     const { bridge, sideband, statuses, stream, prompt } = harness()
     const pending = bridge.send("Refactor the parser")
     prompt().resolve({ id: "inbox_1" })
@@ -203,7 +209,22 @@ describe("delegated task outcomes", () => {
     await settle()
 
     expect(statuses).toEqual(["task_1:queued", "task_1:cancelled"])
-    expect(sideband.spoken).toEqual([])
+    expect(sideband.spoken).toEqual([
+      "Tell the user now, briefly and in your own words: All 57 tests pass",
+    ])
+    bridge.close()
+  })
+
+  test("a typed main-session turn is spoken once, unasked", async () => {
+    const { bridge, sideband, stream } = harness()
+    stream.emit({ type: "session.execution.started", data: { sessionID: "main" } })
+    stream.emit({ type: "session.text.ended", data: { sessionID: "main", text: "Typed work is done" } })
+    stream.emit({ type: "session.execution.succeeded", data: { sessionID: "main" } })
+    await settle()
+
+    expect(sideband.spoken).toEqual([
+      "Tell the user now, briefly and in your own words: Typed work is done",
+    ])
     bridge.close()
   })
 
