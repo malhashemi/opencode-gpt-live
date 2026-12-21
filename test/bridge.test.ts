@@ -112,6 +112,7 @@ function harness() {
     stream,
     ended: () => ended,
     prompt: () => pendingPrompts.at(-1)!,
+    promptCount: () => pendingPrompts.length,
   }
 }
 
@@ -262,5 +263,36 @@ describe("delegated task outcomes", () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+})
+
+describe("repeated delegations", () => {
+  test("the same request with no new user turn is handed off once only", async () => {
+    const { bridge, promptCount } = harness()
+    const user = (text: string) =>
+      bridge.handle({ kind: "transcript", role: "user", text, final: true })
+    const assistant = (text: string) =>
+      bridge.handle({ kind: "transcript", role: "assistant", text, final: true })
+    const delegate = (id: string, text: string) => bridge.handle({ kind: "delegation", id, text })
+
+    user("Show me the project pages")
+    delegate("d1", "Show me the project pages")
+    await flush()
+    expect(promptCount()).toBe(1)
+
+    assistant("Treemd is displayed now.")
+    delegate("d2", "Show me the project pages")
+    await flush()
+    expect(promptCount()).toBe(1)
+
+    delegate("d3", "show me the  project pages")
+    await flush()
+    expect(promptCount()).toBe(1)
+
+    user("Show me the project pages")
+    delegate("d4", "Show me the project pages")
+    await flush()
+    expect(promptCount()).toBe(2)
+    bridge.close()
   })
 })
