@@ -132,6 +132,9 @@ export class Bridge {
   /** Coding-session updates the voice agent has not seen yet. */
   private updates: string[] = []
   private introduced = false
+  /** The last delegation handed off, and how many user turns had arrived by then. */
+  private lastDelegation: { text: string; userTurns: number } | undefined
+  private userTurnCount = 0
   private streamLost = false
   private lostTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -152,6 +155,7 @@ export class Bridge {
       case "transcript":
         this.events.transcript(event.role, event.text, event.final)
         if (event.final && event.text.trim()) {
+          if (event.role === "user") this.userTurnCount++
           this.turns.push({ role: event.role, text: event.text.trim() })
           if (this.turns.length > 40) this.turns = this.turns.slice(-40)
           this.log?.write({ type: "turn", role: event.role, text: event.text.trim() })
@@ -175,6 +179,17 @@ export class Bridge {
   private async toVoice(delegationID: string, raw: string) {
     const request = raw.trim()
     if (!request) return
+    // GPT-Live sometimes re-delegates the same request with no new user turn in between;
+    // handing it off again makes the voice agent re-send a request that was already sent.
+    const normalized = request.toLowerCase().replace(/\s+/g, " ")
+    if (
+      this.lastDelegation?.text === normalized &&
+      this.lastDelegation.userTurns === this.userTurnCount
+    ) {
+      this.log?.write({ type: "duplicate-delegation", delegationID, request })
+      return
+    }
+    this.lastDelegation = { text: normalized, userTurns: this.userTurnCount }
     this.log?.write({ type: "handoff", delegationID, request, turns: this.turns, updates: this.updates })
     const text = handoff(request, this.turns, this.updates, this.introduced ? undefined : this.call)
     this.introduced = true
