@@ -14,6 +14,21 @@ describe("capability wording", () => {
     expect(voice).toContain('questions like "can you see my screen?" need no delegation')
     expect(boundaries).toContain('never turn a temporary failure into "I cannot access the project."')
   })
+
+  test("chat history is treated as already known, and say-now results are reported at once", () => {
+    const context = readFileSync(path.join(prompts, "gpt-live/05-context.md"), "utf8")
+    expect(context).toContain("Treat it as what you already know together")
+    expect(context).toContain("is not progress chatter: report it briefly at once")
+  })
+
+  test("continuations check the recent conversation before asking what to continue with", () => {
+    const voice = readFileSync(path.join(prompts, "gpt-live/03-thinking-and-acting.md"), "utf8")
+    const howToWork = readFileSync(path.join(prompts, "voice-agent/05-how-to-work.md"), "utf8")
+    expect(voice).toContain("reacts to earlier output with a fragment")
+    expect(voice).toContain("delegate a check of the recent conversation before answering")
+    expect(howToWork).toContain("resume from the last actual position without repeating completed steps")
+    expect(howToWork).toContain("still running and its result will be announced when it finishes")
+  })
 })
 
 class FakeSideband {
@@ -191,7 +206,7 @@ describe("delegated task outcomes", () => {
     bridge.close()
   })
 
-  test("a queued task the user removes is not reported with another run's result", async () => {
+  test("a queued task the user removes does not take another run's result, but the typed turn is still spoken", async () => {
     const { bridge, sideband, statuses, stream, prompt } = harness()
     const pending = bridge.send("Refactor the parser")
     prompt().resolve({ id: "inbox_1" })
@@ -203,7 +218,40 @@ describe("delegated task outcomes", () => {
     await settle()
 
     expect(statuses).toEqual(["task_1:queued", "task_1:cancelled"])
-    expect(sideband.spoken).toEqual([])
+    expect(sideband.spoken).toEqual([
+      "Tell the user now, briefly and in your own words: All 57 tests pass",
+    ])
+    bridge.close()
+  })
+
+  test("a typed main-session turn is spoken once, unasked", async () => {
+    const { bridge, sideband, stream } = harness()
+    stream.emit({ type: "session.execution.started", data: { sessionID: "main" } })
+    stream.emit({ type: "session.text.ended", data: { sessionID: "main", text: "Typed work is done" } })
+    stream.emit({ type: "session.execution.succeeded", data: { sessionID: "main" } })
+    await settle()
+
+    expect(sideband.spoken).toEqual([
+      "Tell the user now, briefly and in your own words: Typed work is done",
+    ])
+    bridge.close()
+  })
+
+  test("a task reported as running by a status check is still announced once when it finishes", async () => {
+    const { bridge, sideband, stream, prompt } = harness()
+    const pending = bridge.send("Advance to md-tui")
+    prompt().resolve({ id: "inbox_1" })
+    await pending
+    stream.emit({ type: "session.execution.started", data: { sessionID: "main" } })
+    await settle()
+
+    expect(bridge.status()).toContain("working on: Advance to md-tui")
+
+    stream.emit({ type: "session.text.ended", data: { sessionID: "main", text: "md-tui is displayed" } })
+    stream.emit({ type: "session.execution.succeeded", data: { sessionID: "main" } })
+    await settle()
+
+    expect(sideband.spoken).toEqual(['Finished the task "Advance to md-tui". Outcome: md-tui is displayed'])
     bridge.close()
   })
 
