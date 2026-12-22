@@ -24,6 +24,7 @@ describe("capability wording", () => {
   test("continuations check the recent conversation before asking what to continue with", () => {
     const voice = readFileSync(path.join(prompts, "gpt-live/03-thinking-and-acting.md"), "utf8")
     const howToWork = readFileSync(path.join(prompts, "voice-agent/05-how-to-work.md"), "utf8")
+    expect(voice).toContain("reacts to earlier output with a fragment")
     expect(voice).toContain("delegate a check of the recent conversation before answering")
     expect(howToWork).toContain("resume from the last actual position without repeating completed steps")
     expect(howToWork).toContain("still running and its result will be announced when it finishes")
