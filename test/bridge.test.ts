@@ -20,6 +20,14 @@ describe("capability wording", () => {
     expect(context).toContain("Treat it as what you already know together")
     expect(context).toContain("is not progress chatter: report it briefly at once")
   })
+
+  test("continuations check the recent conversation before asking what to continue with", () => {
+    const voice = readFileSync(path.join(prompts, "gpt-live/03-thinking-and-acting.md"), "utf8")
+    const howToWork = readFileSync(path.join(prompts, "voice-agent/05-how-to-work.md"), "utf8")
+    expect(voice).toContain("delegate a check of the recent conversation before answering")
+    expect(howToWork).toContain("resume from the last actual position without repeating completed steps")
+    expect(howToWork).toContain("still running and its result will be announced when it finishes")
+  })
 })
 
 class FakeSideband {
@@ -225,6 +233,24 @@ describe("delegated task outcomes", () => {
     expect(sideband.spoken).toEqual([
       "Tell the user now, briefly and in your own words: Typed work is done",
     ])
+    bridge.close()
+  })
+
+  test("a task reported as running by a status check is still announced once when it finishes", async () => {
+    const { bridge, sideband, stream, prompt } = harness()
+    const pending = bridge.send("Advance to md-tui")
+    prompt().resolve({ id: "inbox_1" })
+    await pending
+    stream.emit({ type: "session.execution.started", data: { sessionID: "main" } })
+    await settle()
+
+    expect(bridge.status()).toContain("working on: Advance to md-tui")
+
+    stream.emit({ type: "session.text.ended", data: { sessionID: "main", text: "md-tui is displayed" } })
+    stream.emit({ type: "session.execution.succeeded", data: { sessionID: "main" } })
+    await settle()
+
+    expect(sideband.spoken).toEqual(['Finished the task "Advance to md-tui". Outcome: md-tui is displayed'])
     bridge.close()
   })
 
